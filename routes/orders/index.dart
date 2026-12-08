@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:cookbox_api/db/database.dart';
 import 'package:cookbox_api/middleware/auth_middleware.dart';
+import 'package:cookbox_api/platform/platform_client.dart';
 import 'package:cookbox_api/utils/api_response.dart';
 import 'package:cookbox_api/utils/notifications.dart';
 import 'package:cookbox_api/utils/order_helpers.dart';
@@ -99,30 +100,16 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
 
     final db = context.read<Database>();
 
-    // Ambil data menu + UMKM asli dari umkm_platform (tanpa percaya harga client).
-    final menuParams = <String, dynamic>{};
-    final placeholders = <String>[];
-    for (var i = 0; i < input.items.length; i++) {
-      final key = 'm$i';
-      placeholders.add(':$key');
-      menuParams[key] = input.items[i].menuId;
-    }
-
-    final menuResult = await db.execute(
-      'SELECT m.id, m.umkm_id, m.title, m.price, m.is_active, '
-      'u.name AS merchant_name '
-      'FROM umkm_platform.menus m '
-      'INNER JOIN umkm_platform.umkms u ON m.umkm_id = u.id '
-      'WHERE m.id IN (${placeholders.join(', ')})',
-      menuParams,
-    );
-
-    final menusById = <int, Map<String, String?>>{};
-    for (final row in menuResult.rows) {
-      final id = int.tryParse(row.colByName('id') ?? '');
-      if (id != null) {
-        menusById[id] = row.assoc();
-      }
+    // Ambil data menu + UMKM asli dari API Platform secara paralel
+    // sebelum membuka transaksi database.
+    final platformClient = PlatformClient();
+    final List<Map<String, dynamic>?> fetchedMenus;
+    try {
+      fetchedMenus = await Future.wait(
+        input.items.map((item) => platformClient.getMenu(item.menuId)),
+      );
+    } on PlatformUnavailableException {
+      return serviceUnavailableResponse();
     }
 
     final umkmIds = <String>{};
@@ -136,19 +123,23 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
       int subtotal,
     })>[];
 
-    for (final item in input.items) {
-      final menuRow = menusById[item.menuId];
-      if (menuRow == null || menuRow['is_active'] != '1') {
+    for (var i = 0; i < input.items.length; i++) {
+      final item = input.items[i];
+      final menuJson = fetchedMenus[i];
+      if (menuJson == null) {
         return validationError('Menu tidak ditemukan atau tidak aktif.');
       }
 
-      final priceStr = menuRow['price'];
-      final unitPrice = priceStr == null ? null : int.tryParse(priceStr);
-      if (unitPrice == null) {
+      final rawPrice = menuJson['price'];
+      if (rawPrice == null) {
         return validationError('Menu yang dipilih belum memiliki harga.');
       }
+      if (rawPrice is! num) {
+        return serverErrorResponse();
+      }
+      final unitPrice = rawPrice.toInt();
 
-      final umkmId = menuRow['umkm_id'] ?? '';
+      final umkmId = menuJson['umkmId']?.toString() ?? '';
       umkmIds.add(umkmId);
       if (umkmIds.length > 1) {
         return validationError(
@@ -156,10 +147,10 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
         );
       }
 
-      merchantName = menuRow['merchant_name'] ?? '';
+      merchantName = menuJson['merchantName']?.toString() ?? '';
       preparedItems.add((
         menuId: item.menuId,
-        menuTitle: menuRow['title'] ?? '',
+        menuTitle: menuJson['title']?.toString() ?? '',
         merchantName: merchantName,
         unitPrice: unitPrice,
         quantity: item.quantity,
