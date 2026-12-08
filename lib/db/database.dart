@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:mysql_client/mysql_client.dart';
 
@@ -74,6 +75,21 @@ class Database {
     } catch (e, st) {
       // ignore: avoid_print
       print('[Database.execute] Error: $e');
+      // ignore: avoid_print
+      print(st);
+      rethrow;
+    }
+  }
+
+  /// Menjalankan beberapa query di dalam satu transaksi MySQL (`COMMIT` / `ROLLBACK`).
+  Future<T> transactional<T>(
+    FutureOr<T> Function(MySQLConnection conn) callback,
+  ) async {
+    try {
+      return await _pool.transactional(callback);
+    } catch (e, st) {
+      // ignore: avoid_print
+      print('[Database.transactional] Error: $e');
       // ignore: avoid_print
       print(st);
       rethrow;
