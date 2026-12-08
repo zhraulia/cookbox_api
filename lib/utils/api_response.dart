@@ -14,6 +14,46 @@ Response errorResponse(int statusCode, String code, String message) {
   );
 }
 
+/// Respons 400 BAD_REQUEST untuk permintaan yang tidak valid.
+Response badRequest([
+  String message = 'Permintaan tidak valid.',
+  String code = 'BAD_REQUEST',
+]) {
+  return errorResponse(HttpStatus.badRequest, code, message);
+}
+
+/// Respons 401 UNAUTHORIZED untuk permintaan tanpa autentikasi yang sah.
+Response unauthorized([
+  String message = 'Tidak memiliki otorisasi.',
+  String code = 'UNAUTHORIZED',
+]) {
+  return errorResponse(HttpStatus.unauthorized, code, message);
+}
+
+/// Respons 404 NOT_FOUND untuk data yang tidak ditemukan.
+Response notFound([
+  String message = 'Data tidak ditemukan.',
+  String code = 'NOT_FOUND',
+]) {
+  return errorResponse(HttpStatus.notFound, code, message);
+}
+
+/// Respons 409 CONFLICT untuk konflik data (misalnya data sudah terdaftar).
+Response conflict([
+  String message = 'Data sudah ada.',
+  String code = 'CONFLICT',
+]) {
+  return errorResponse(HttpStatus.conflict, code, message);
+}
+
+/// Respons 422 UNPROCESSABLE_ENTITY untuk kegagalan validasi input.
+Response validationError([
+  String message = 'Validasi gagal.',
+  String code = 'VALIDATION_ERROR',
+]) {
+  return errorResponse(HttpStatus.unprocessableEntity, code, message);
+}
+
 /// Respons 404 NOT_FOUND untuk data yang tidak ditemukan atau ID tidak valid.
 Response notFoundResponse([String message = 'Data tidak ditemukan.']) {
   return errorResponse(HttpStatus.notFound, 'NOT_FOUND', message);

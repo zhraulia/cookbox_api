@@ -14,6 +14,7 @@ class Database {
   /// Membuat pool koneksi dengan konfigurasi dari file `.env` atau environment.
   factory Database._fromEnv() {
     final env = _loadEnv();
+    readJwtSecret();
 
     // Gunakan nilai dari .env / OS environment, atau default Laragon lokal.
     final host = env['DB_HOST'] ?? Platform.environment['DB_HOST'] ?? '127.0.0.1';
@@ -46,6 +47,21 @@ class Database {
     );
 
     return Database._(pool);
+  }
+
+  /// Membaca `JWT_SECRET` dari file `.env` atau OS environment.
+  /// Melempar [StateError] jika `JWT_SECRET` tidak ada atau kosong.
+  static String readJwtSecret() {
+    final env = _loadEnv();
+    final secret =
+        (env['JWT_SECRET'] ?? Platform.environment['JWT_SECRET'] ?? '').trim();
+    if (secret.isEmpty) {
+      throw StateError(
+        'JWT_SECRET tidak ditemukan atau kosong. '
+        'Pastikan JWT_SECRET diisi di file .env atau environment variable.',
+      );
+    }
+    return secret;
   }
 
   /// Menjalankan query SQL dengan parameter binding agar aman dari SQL injection.
