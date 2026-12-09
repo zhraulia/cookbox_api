@@ -1,6 +1,7 @@
 import 'package:mysql_client/mysql_client.dart';
 
-/// Membuat satu baris notifikasi di `cookbox_app.notifications`.
+/// Membuat satu baris notifikasi di `cookbox_app.notifications` dan
+/// mengembalikan `id` notifikasi yang baru dibuat.
 ///
 /// Fungsi ini menerima [conn] bertipe [MySQLConnection] agar dapat dipanggil
 /// DI DALAM blok `db.transactional((conn) async { ... })` yang sama dengan
@@ -18,9 +19,9 @@ import 'package:mysql_client/mysql_client.dart';
 ///
 /// Contoh pemakaian di dalam transaksi:
 /// ```dart
-/// await db.transactional((conn) async {
+/// final notifId = await db.transactional((conn) async {
 ///   await conn.execute('UPDATE ...', {...});
-///   await createNotification(
+///   return createNotification(
 ///     conn,
 ///     userId: userId,
 ///     type: 'payment',
@@ -30,7 +31,7 @@ import 'package:mysql_client/mysql_client.dart';
 ///   );
 /// });
 /// ```
-Future<void> createNotification(
+Future<int> createNotification(
   MySQLConnection conn, {
   required int userId,
   required String type,
@@ -41,7 +42,7 @@ Future<void> createNotification(
   final safeTitle = title.length > 150 ? title.substring(0, 150) : title;
   final safeBody = body.length > 255 ? body.substring(0, 255) : body;
 
-  await conn.execute(
+  final result = await conn.execute(
     'INSERT INTO cookbox_app.notifications '
     '(user_id, type, title, body, related_id) '
     'VALUES (:userId, :type, :title, :body, :relatedId)',
@@ -53,4 +54,6 @@ Future<void> createNotification(
       'relatedId': relatedId,
     },
   );
+
+  return result.lastInsertID.toInt();
 }

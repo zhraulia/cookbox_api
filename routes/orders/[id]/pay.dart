@@ -1,9 +1,13 @@
+import 'dart:async' show unawaited;
+
 import 'package:cookbox_api/db/database.dart';
+import 'package:cookbox_api/fcm/fcm_service.dart';
 import 'package:cookbox_api/middleware/auth_middleware.dart';
 import 'package:cookbox_api/utils/api_response.dart';
 import 'package:cookbox_api/utils/notifications.dart';
 import 'package:cookbox_api/utils/order_helpers.dart';
 import 'package:cookbox_api/utils/order_queries.dart';
+import 'package:cookbox_api/utils/push_notifications.dart';
 import 'package:dart_frog/dart_frog.dart';
 
 /// POST /orders/{id}/pay — Simulasi konfirmasi pembayaran pesanan.
@@ -58,7 +62,7 @@ Future<Response> onRequest(RequestContext context, String id) async {
 
     // Update bersyarat payment_status='unpaid' di dalam transaksi agar
     // permintaan paralel tidak menghasilkan notifikasi ganda.
-    await db.transactional((conn) async {
+    final createdNotificationId = await db.transactional<int?>((conn) async {
       final updateResult = await conn.execute(
         'UPDATE cookbox_app.orders '
         "SET payment_status = 'paid' "
@@ -69,7 +73,7 @@ Future<Response> onRequest(RequestContext context, String id) async {
       if (updateResult.affectedRows.toInt() == 1) {
         final label = paymentMethodLabel(paymentMethod);
         final formattedTotal = formatRupiah(total);
-        await createNotification(
+        return createNotification(
           conn,
           userId: userId,
           type: 'payment',
@@ -79,7 +83,19 @@ Future<Response> onRequest(RequestContext context, String id) async {
           relatedId: orderId,
         );
       }
+      return null;
     });
+
+    // Kirim push FCM di luar transaksi hanya jika notifikasi baru benar-benar dibuat.
+    if (createdNotificationId != null) {
+      unawaited(
+        sendPushForNotification(
+          db,
+          FcmService.instance,
+          notificationId: createdNotificationId,
+        ),
+      );
+    }
 
     final updatedOrder = await fetchOrderById(db, orderId: orderId);
     if (updatedOrder == null) {

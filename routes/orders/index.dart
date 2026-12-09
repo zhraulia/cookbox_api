@@ -1,13 +1,16 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:cookbox_api/db/database.dart';
+import 'package:cookbox_api/fcm/fcm_service.dart';
 import 'package:cookbox_api/middleware/auth_middleware.dart';
 import 'package:cookbox_api/platform/platform_client.dart';
 import 'package:cookbox_api/utils/api_response.dart';
 import 'package:cookbox_api/utils/notifications.dart';
 import 'package:cookbox_api/utils/order_helpers.dart';
 import 'package:cookbox_api/utils/order_queries.dart';
+import 'package:cookbox_api/utils/push_notifications.dart';
 import 'package:dart_frog/dart_frog.dart';
 
 /// Route `/orders` — menangani `GET /orders?status=` dan `POST /orders`.
@@ -167,11 +170,12 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
     // Jika kode pesanan CKB-xxxxx bentrok dengan UNIQUE, ulangi maksimal 5 kali.
     const maxAttempts = 5;
     int? createdOrderId;
+    int? createdNotificationId;
 
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       final orderCode = generateOrderCode();
       try {
-        createdOrderId = await db.transactional((conn) async {
+        final txResult = await db.transactional((conn) async {
           final orderInsert = await conn.execute(
             'INSERT INTO cookbox_app.orders '
             '(order_code, user_id, status, delivery_method, delivery_address, '
@@ -217,7 +221,7 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
             );
           }
 
-          await createNotification(
+          final notificationId = await createNotification(
             conn,
             userId: userId,
             type: 'order_confirmed',
@@ -226,8 +230,10 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
             relatedId: orderId,
           );
 
-          return orderId;
+          return (orderId: orderId, notificationId: notificationId);
         });
+        createdOrderId = txResult.orderId;
+        createdNotificationId = txResult.notificationId;
         break;
       } catch (e) {
         final msg = e.toString();
@@ -241,6 +247,17 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
 
     if (createdOrderId == null) {
       return serverErrorResponse();
+    }
+
+    // Kirim push FCM di luar transaksi tanpa ditunggu agar respons tidak tertunda.
+    if (createdNotificationId != null) {
+      unawaited(
+        sendPushForNotification(
+          db,
+          FcmService.instance,
+          notificationId: createdNotificationId,
+        ),
+      );
     }
 
     final createdOrder = await fetchOrderById(db, orderId: createdOrderId);
