@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:mysql_client/mysql_client.dart';
 
-/// Pengelola koneksi pool ke database MySQL `umkm_platform`.
+/// Pengelola koneksi pool ke database MySQL `cookbox_app`.
 class Database {
   Database._(this._pool);
 
@@ -25,7 +25,7 @@ class Database {
     final password =
         env['DB_PASSWORD'] ?? Platform.environment['DB_PASSWORD'] ?? '';
     final dbName =
-        env['DB_NAME'] ?? Platform.environment['DB_NAME'] ?? 'umkm_platform';
+        env['DB_NAME'] ?? Platform.environment['DB_NAME'] ?? 'cookbox_app';
     final secureStr =
         env['DB_SECURE'] ?? Platform.environment['DB_SECURE'] ?? 'false';
     final secure = secureStr.toLowerCase() == 'true';
