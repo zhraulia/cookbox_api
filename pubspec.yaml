@@ -10,6 +10,8 @@ dependencies:
   bcrypt: ^1.2.2
   dart_frog: ^1.1.0
   dart_jsonwebtoken: ^3.4.1
+  googleapis_auth: ^2.4.0
+  http: ^1.6.0
   mysql_client: ^0.0.27
 
 dev_dependencies:

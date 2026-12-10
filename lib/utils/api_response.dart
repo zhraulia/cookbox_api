@@ -68,6 +68,14 @@ Response serverErrorResponse() {
   );
 }
 
+/// Respons 503 SERVICE_UNAVAILABLE saat layanan katalog tidak tersedia.
+Response serviceUnavailableResponse([
+  String message = 'Layanan katalog sedang tidak tersedia.',
+  String code = 'SERVICE_UNAVAILABLE',
+]) {
+  return errorResponse(HttpStatus.serviceUnavailable, code, message);
+}
+
 /// Respons 405 Method Not Allowed untuk HTTP method selain GET.
 Response methodNotAllowedResponse() {
   return Response(statusCode: HttpStatus.methodNotAllowed);
