@@ -259,8 +259,37 @@ void main() {
         'id': '7',
         'rating': 5,
         'comment': 'Enak dan segar',
+        'photoUrl': null,
         'createdAt': '2026-11-13T12:00:00+07:00',
       });
+    });
+
+    test('reviewMapToJson menyertakan photoUrl jika ada dan null jika kosong',
+        () {
+      final withPhoto = reviewMapToJson(
+        {
+          'id': '8',
+          'rating': '4',
+          'comment': 'Bumbunya pas dan cepat sampai.',
+          'photo_url': '/uploads/reviews/review_8.jpg',
+          'created_at': '2026-11-13 12:30:00',
+        },
+        formatTimestamp: (raw) => '${raw?.replaceFirst(' ', 'T')}+07:00',
+      );
+      expect(withPhoto['photoUrl'], '/uploads/reviews/review_8.jpg');
+
+      final withBlankPhoto = reviewMapToJson(
+        {
+          'id': '9',
+          'rating': '5',
+          'comment': 'Sangat memuaskan untuk anak kos.',
+          'photo_url': '   ',
+          'created_at': '2026-11-13 12:35:00',
+        },
+        formatTimestamp: (raw) => '${raw?.replaceFirst(' ', 'T')}+07:00',
+      );
+      expect(withBlankPhoto.containsKey('photoUrl'), isTrue);
+      expect(withBlankPhoto['photoUrl'], isNull);
     });
   });
 }
