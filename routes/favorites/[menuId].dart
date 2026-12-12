@@ -52,12 +52,7 @@ Future<Response> _handleAddFavorite(
     final categoryName = menuJson['category']?.toString() ?? '';
     final categoryId = findCategoryIdByName(categoriesJson, categoryName);
     if (categoryId == null) {
-      // ignore: avoid_print
-      print(
-        '[PUT /favorites/$rawMenuId] Kategori "$categoryName" '
-        'tidak ditemukan pada /categories.',
-      );
-      return serverErrorResponse();
+      return validationError('Kategori menu tidak dikenali.');
     }
 
     final db = context.read<Database>();
