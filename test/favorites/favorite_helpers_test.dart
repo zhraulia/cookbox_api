@@ -19,9 +19,11 @@ void main() {
       expect(findCategoryIdByName(sampleCategories, '  MINUMAN '), 3);
     });
 
-    test('mengembalikan null saat kategori tidak ditemukan atau input invalid',
-        () {
+    test('mengembalikan null saat kategori tidak ditemukan', () {
       expect(findCategoryIdByName(sampleCategories, 'Dessert'), isNull);
+    });
+
+    test('mengembalikan null saat input kategori invalid', () {
       expect(findCategoryIdByName(sampleCategories, ''), isNull);
       expect(findCategoryIdByName(const <dynamic>[], 'Nusantara'), isNull);
       expect(findCategoryIdByName({'id': '1'}, 'Nusantara'), isNull);
