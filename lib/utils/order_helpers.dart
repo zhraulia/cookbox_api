@@ -273,10 +273,13 @@ Map<String, dynamic> reviewMapToJson(
   Map<String, String?> row, {
   required String Function(String? rawTimestamp) formatTimestamp,
 }) {
+  final rawPhotoUrl = row['photo_url']?.trim();
   return {
     'id': row['id'] ?? '',
     'rating': int.tryParse(row['rating'] ?? '') ?? 0,
     'comment': row['comment'] ?? '',
+    'photoUrl':
+        (rawPhotoUrl == null || rawPhotoUrl.isEmpty) ? null : rawPhotoUrl,
     'createdAt': formatTimestamp(row['created_at']),
   };
 }

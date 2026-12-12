@@ -64,7 +64,7 @@ Future<List<Map<String, dynamic>>> hydrateOrders(
 
   // Ambil seluruh reviews milik pesanan-pesanan di atas dalam 1 query.
   final reviewsResult = await db.execute(
-    'SELECT id, order_id, rating, comment, created_at '
+    'SELECT id, order_id, rating, comment, photo_url, created_at '
     'FROM cookbox_app.reviews '
     'WHERE order_id IN ($inClause)',
     params,

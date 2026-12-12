@@ -17,3 +17,7 @@ coverage/
 
 # Environment variables
 .env
+
+# Uploaded review photos (pertahankan folder lewat .gitkeep)
+public/uploads/reviews/*
+!public/uploads/reviews/.gitkeep
