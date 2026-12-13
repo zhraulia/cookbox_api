@@ -19,6 +19,16 @@ class PlatformUnavailableException implements Exception {
   String toString() => 'PlatformUnavailableException: $message';
 }
 
+/// Exception saat menu tidak ditemukan di API Platform.
+class PlatformMenuNotFoundException implements Exception {
+  const PlatformMenuNotFoundException();
+}
+
+/// Exception saat stok menu tidak cukup untuk dipesan.
+class PlatformStockConflictException implements Exception {
+  const PlatformStockConflictException();
+}
+
 /// Client HTTP bersama untuk memanggil API Platform UMKM (`umkm_platform_api`).
 class PlatformClient {
   /// Membuat [PlatformClient] dengan [baseUrl] dan [httpClient] opsional
@@ -26,8 +36,8 @@ class PlatformClient {
   PlatformClient({
     String? baseUrl,
     http.Client? httpClient,
-  })  : _baseUrl = _normalizeBaseUrl(baseUrl ?? _readPlatformApiUrl()),
-        _client = httpClient ?? http.Client();
+  }) : _baseUrl = _normalizeBaseUrl(baseUrl ?? _readPlatformApiUrl()),
+       _client = httpClient ?? http.Client();
 
   static const Duration _timeout = Duration(seconds: 5);
 
@@ -87,6 +97,67 @@ class PlatformClient {
       throw const PlatformUnavailableException();
     }
     return data;
+  }
+
+  /// Mengurangi stok menu secara atomik di API Platform.
+  Future<Map<String, dynamic>> reserveMenuStock(
+    int menuId,
+    int quantity,
+  ) async {
+    return _postStock('/menus/$menuId/reserve', quantity);
+  }
+
+  /// Mengembalikan stok menu saat pembuatan pesanan gagal.
+  Future<void> releaseMenuStock(int menuId, int quantity) async {
+    await _postStock('/menus/$menuId/release', quantity);
+  }
+
+  Future<Map<String, dynamic>> _postStock(String path, int quantity) async {
+    final uri = Uri.parse('$_baseUrl$path');
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({'quantity': quantity}),
+          )
+          .timeout(_timeout);
+
+      if (response.statusCode == HttpStatus.notFound) {
+        throw const PlatformMenuNotFoundException();
+      }
+      if (response.statusCode == HttpStatus.conflict) {
+        throw const PlatformStockConflictException();
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw const PlatformUnavailableException();
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const PlatformUnavailableException();
+      }
+      return decoded;
+    } on PlatformMenuNotFoundException {
+      rethrow;
+    } on PlatformStockConflictException {
+      rethrow;
+    } on PlatformUnavailableException {
+      rethrow;
+    } on TimeoutException {
+      throw const PlatformUnavailableException();
+    } on SocketException {
+      throw const PlatformUnavailableException();
+    } on http.ClientException {
+      throw const PlatformUnavailableException();
+    } on FormatException {
+      throw const PlatformUnavailableException();
+    } catch (_) {
+      throw const PlatformUnavailableException();
+    }
   }
 
   static String _normalizeBaseUrl(String raw) {

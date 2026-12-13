@@ -34,8 +34,7 @@ Future<Response> _handleGetOrders(RequestContext context) async {
       return unauthorized('Token tidak valid atau kedaluwarsa.');
     }
 
-    final status =
-        (context.request.uri.queryParameters['status'] ?? '').trim();
+    final status = (context.request.uri.queryParameters['status'] ?? '').trim();
     if (status.isNotEmpty && !isValidOrderStatus(status)) {
       return validationError(
         'Status pesanan harus dikemas, dikirim, atau selesai.',
@@ -75,6 +74,8 @@ Future<Response> _handleGetOrders(RequestContext context) async {
 
 /// POST /orders — Membuat pesanan baru beserta snapshot item dan notifikasi.
 Future<Response> _handleCreateOrder(RequestContext context) async {
+  final reservedItems = <({int menuId, int quantity})>[];
+  var stockCommitted = false;
   try {
     final authUser = context.read<AuthUser>();
     final userId = int.tryParse(authUser.userId);
@@ -117,14 +118,17 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
 
     final umkmIds = <String>{};
     var merchantName = '';
-    final preparedItems = <({
-      int menuId,
-      String menuTitle,
-      String merchantName,
-      int unitPrice,
-      int quantity,
-      int subtotal,
-    })>[];
+    final preparedItems =
+        <
+          ({
+            int menuId,
+            String menuTitle,
+            String merchantName,
+            int unitPrice,
+            int quantity,
+            int subtotal,
+          })
+        >[];
 
     for (var i = 0; i < input.items.length; i++) {
       final item = input.items[i];
@@ -159,6 +163,13 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
         quantity: item.quantity,
         subtotal: unitPrice * item.quantity,
       ));
+    }
+
+    // Reserve stok setelah semua menu tervalidasi, sebelum membuat pesanan.
+    // Jika salah satu reserve gagal, stok yang sudah terambil dikembalikan.
+    for (final item in preparedItems) {
+      await platformClient.reserveMenuStock(item.menuId, item.quantity);
+      reservedItems.add((menuId: item.menuId, quantity: item.quantity));
     }
 
     final totals = calculateOrderTotals(
@@ -234,6 +245,7 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
         });
         createdOrderId = txResult.orderId;
         createdNotificationId = txResult.notificationId;
+        stockCommitted = true;
         break;
       } catch (e) {
         final msg = e.toString();
@@ -270,10 +282,35 @@ Future<Response> _handleCreateOrder(RequestContext context) async {
       body: createdOrder,
     );
   } catch (e, st) {
+    if (!stockCommitted) {
+      await _releaseReservedStock(reservedItems);
+    }
+    if (e is PlatformStockConflictException) {
+      return conflict('Stok menu tidak mencukupi.');
+    }
+    if (e is PlatformMenuNotFoundException) {
+      return notFound('Menu tidak ditemukan.');
+    }
+    if (e is PlatformUnavailableException) {
+      return serviceUnavailableResponse();
+    }
     // ignore: avoid_print
     print('[POST /orders] Error: $e');
     // ignore: avoid_print
     print(st);
     return serverErrorResponse();
   }
+}
+
+Future<void> _releaseReservedStock(
+  List<({int menuId, int quantity})> reservedItems,
+) async {
+  for (final item in reservedItems.reversed) {
+    try {
+      await PlatformClient().releaseMenuStock(item.menuId, item.quantity);
+    } catch (_) {
+      // Kompensasi terbaik-effort; error utama tetap dilaporkan ke klien.
+    }
+  }
+  reservedItems.clear();
 }
