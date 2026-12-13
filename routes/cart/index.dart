@@ -2,73 +2,78 @@ import 'dart:io';
 
 import 'package:cookbox_api/db/database.dart';
 import 'package:cookbox_api/middleware/auth_middleware.dart';
+import 'package:cookbox_api/platform/platform_client.dart';
 import 'package:cookbox_api/utils/api_response.dart';
-import 'package:cookbox_api/utils/cart_helpers.dart';
 import 'package:dart_frog/dart_frog.dart';
 
-/// Menangani `GET /cart` dan `DELETE /cart` untuk pengguna login.
+/// GET /cart dan DELETE /cart.
 Future<Response> onRequest(RequestContext context) async {
   switch (context.request.method) {
     case HttpMethod.get:
-      return _handleGetCart(context);
+      return _getCart(context);
     case HttpMethod.delete:
-      return _handleClearCart(context);
+      return _clearCart(context);
     default:
       return methodNotAllowedResponse();
   }
 }
 
-Future<Response> _handleGetCart(RequestContext context) async {
+Future<Response> _getCart(RequestContext context) async {
   try {
-    final userId = _authenticatedUserId(context);
-    if (userId == null) {
+    final userId = _userId(context);
+    if (userId == null)
       return unauthorized('Token tidak valid atau kedaluwarsa.');
-    }
 
-    final result = await context.read<Database>().execute(
-      'SELECT menu_id, umkm_id, menu_title, subtitle, merchant_name, '
-      'image_url, unit_price, quantity '
+    final db = context.read<Database>();
+    final result = await db.execute(
+      'SELECT menu_id, quantity '
       'FROM cookbox_app.cart_items '
       'WHERE user_id = :userId '
       'ORDER BY updated_at DESC, id DESC',
       {'userId': userId},
     );
+    if (result.rows.isEmpty)
+      return Response.json(body: <Map<String, dynamic>>[]);
 
-    final items = result.rows
-        .map((row) => cartItemMapToJson(row.assoc()))
-        .toList();
+    final platformClient = PlatformClient();
+    final items = <Map<String, dynamic>>[];
+    for (final row in result.rows) {
+      final menuId = int.tryParse(row.colByName('menu_id') ?? '');
+      final quantity = int.tryParse(row.colByName('quantity') ?? '');
+      if (menuId == null || quantity == null || quantity <= 0) continue;
+
+      final menu = await platformClient.getMenu(menuId);
+      if (menu == null) continue;
+      items.add({...menu, 'menuId': menuId.toString(), 'quantity': quantity});
+    }
     return Response.json(body: items);
-  } on Object catch (e, st) {
-    // ignore: avoid_print
+  } on PlatformUnavailableException {
+    return serviceUnavailableResponse();
+  } catch (e, st) {
     print('[GET /cart] Error: $e');
-    // ignore: avoid_print
     print(st);
     return serverErrorResponse();
   }
 }
 
-Future<Response> _handleClearCart(RequestContext context) async {
+Future<Response> _clearCart(RequestContext context) async {
   try {
-    final userId = _authenticatedUserId(context);
-    if (userId == null) {
+    final userId = _userId(context);
+    if (userId == null)
       return unauthorized('Token tidak valid atau kedaluwarsa.');
-    }
-
     await context.read<Database>().execute(
       'DELETE FROM cookbox_app.cart_items WHERE user_id = :userId',
       {'userId': userId},
     );
     return Response(statusCode: HttpStatus.noContent);
-  } on Object catch (e, st) {
-    // ignore: avoid_print
+  } catch (e, st) {
     print('[DELETE /cart] Error: $e');
-    // ignore: avoid_print
     print(st);
     return serverErrorResponse();
   }
 }
 
-int? _authenticatedUserId(RequestContext context) {
+int? _userId(RequestContext context) {
   final authUser = context.read<AuthUser>();
   return int.tryParse(authUser.userId);
 }

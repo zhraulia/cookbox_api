@@ -1,15 +1,24 @@
-/// Input item keranjang yang sudah lolos validasi.
-class ValidatedCartItemInput {
-  /// Membuat [ValidatedCartItemInput].
-  const ValidatedCartItemInput({
-    required this.menuId,
-    required this.quantity,
-  });
+/// Input tervalidasi untuk operasi item keranjang.
+class CartItemInput {
+  /// Membuat input cart yang sudah lolos validasi.
+  const CartItemInput({required this.menuId, required this.quantity});
 
-  /// ID menu numerik yang akan dikirim ke API Platform.
+  /// ID menu dari API Platform.
   final int menuId;
 
-  /// Jumlah item yang akan ditambahkan.
+  /// Jumlah item yang ditambahkan atau ditetapkan.
+  final int quantity;
+}
+
+/// Input item keranjang yang sudah lolos validasi kontrak API.
+class ValidatedCartItemInput {
+  /// Membuat input item keranjang yang valid.
+  const ValidatedCartItemInput({required this.menuId, required this.quantity});
+
+  /// ID menu numerik.
+  final int menuId;
+
+  /// Jumlah item.
   final int quantity;
 }
 
@@ -21,22 +30,22 @@ class CartItemValidationResult {
   /// Membuat hasil validasi gagal.
   const CartItemValidationResult.failure(this.errorMessage) : data = null;
 
-  /// Data valid jika berhasil, atau null jika gagal.
+  /// Data valid jika validasi berhasil.
   final ValidatedCartItemInput? data;
 
-  /// Pesan kesalahan jika body tidak valid.
+  /// Pesan kesalahan jika validasi gagal.
   final String? errorMessage;
 
-  /// Bernilai true jika body valid.
+  /// Menunjukkan apakah body valid.
   bool get isValid => data != null;
 }
 
 /// Input quantity keranjang yang sudah lolos validasi.
 class ValidatedCartQuantityInput {
-  /// Membuat [ValidatedCartQuantityInput].
+  /// Membuat input quantity yang valid.
   const ValidatedCartQuantityInput(this.quantity);
 
-  /// Jumlah item yang sudah divalidasi.
+  /// Jumlah item.
   final int quantity;
 }
 
@@ -49,17 +58,17 @@ class CartQuantityValidationResult {
   /// Membuat hasil validasi gagal.
   const CartQuantityValidationResult.failure(this.errorMessage) : data = null;
 
-  /// Data valid jika berhasil, atau null jika gagal.
+  /// Data valid jika validasi berhasil.
   final ValidatedCartQuantityInput? data;
 
-  /// Pesan kesalahan jika body tidak valid.
+  /// Pesan kesalahan jika validasi gagal.
   final String? errorMessage;
 
-  /// Bernilai true jika body valid.
+  /// Menunjukkan apakah body valid.
   bool get isValid => data != null;
 }
 
-/// Memvalidasi body `{menuId, quantity}` untuk menambah item ke keranjang.
+/// Memvalidasi body `{menuId, quantity}` untuk menambah item keranjang.
 CartItemValidationResult validateAddCartItemBody(Object? body) {
   if (body is! Map<String, dynamic>) {
     return const CartItemValidationResult.failure(
@@ -84,7 +93,9 @@ CartItemValidationResult validateAddCartItemBody(Object? body) {
 
   final quantityResult = _validateQuantity(body['quantity']);
   if (!quantityResult.isValid) {
-    return CartItemValidationResult.failure(quantityResult.errorMessage!);
+    return CartItemValidationResult.failure(
+      quantityResult.errorMessage ?? 'quantity tidak valid.',
+    );
   }
 
   return CartItemValidationResult.success(
@@ -107,9 +118,7 @@ CartQuantityValidationResult validateUpdateCartItemBody(Object? body) {
 }
 
 CartQuantityValidationResult _validateQuantity(Object? rawQuantity) {
-  if (rawQuantity is! int ||
-      rawQuantity < 1 ||
-      rawQuantity > 4294967295) {
+  if (rawQuantity is! int || rawQuantity < 1 || rawQuantity > 4294967295) {
     return const CartQuantityValidationResult.failure(
       'quantity harus berupa bilangan bulat antara 1 sampai 4294967295.',
     );
@@ -120,32 +129,30 @@ CartQuantityValidationResult _validateQuantity(Object? rawQuantity) {
   );
 }
 
-/// Mengubah baris keranjang MySQL menjadi objek JSON kontrak API.
-Map<String, dynamic> cartItemMapToJson(Map<String, String?> row) {
-  return {
-    'menuId': _requiredCartString(row, 'menu_id'),
-    'umkmId': _requiredCartString(row, 'umkm_id'),
-    'title': _requiredCartString(row, 'menu_title'),
-    'subtitle': row['subtitle'],
-    'merchantName': _requiredCartString(row, 'merchant_name'),
-    'imageUrl': row['image_url'],
-    'price': _requiredCartInt(row, 'unit_price'),
-    'quantity': _requiredCartInt(row, 'quantity'),
-  };
-}
+/// Membaca input cart dari body JSON.
+/// Mengembalikan pesan error jika bentuk atau nilainya tidak valid.
+CartItemInput? parseCartItemInput(
+  Map<String, dynamic> body, {
+  required String Function(String message) onError,
+}) {
+  final rawMenuId = body['menuId'];
+  final rawQuantity = body['quantity'];
 
-String _requiredCartString(Map<String, String?> row, String column) {
-  final value = row[column];
-  if (value == null) {
-    throw FormatException('Kolom keranjang $column tidak tersedia.');
-  }
-  return value;
-}
+  final menuId = rawMenuId is int
+      ? rawMenuId
+      : int.tryParse(rawMenuId?.toString() ?? '');
+  final quantity = rawQuantity is int
+      ? rawQuantity
+      : int.tryParse(rawQuantity?.toString() ?? '');
 
-int _requiredCartInt(Map<String, String?> row, String column) {
-  final value = int.tryParse(row[column] ?? '');
-  if (value == null) {
-    throw FormatException('Kolom keranjang $column bukan bilangan bulat.');
+  if (menuId == null || menuId <= 0) {
+    onError('menuId harus berupa ID menu positif.');
+    return null;
   }
-  return value;
+  if (quantity == null || quantity <= 0) {
+    onError('quantity harus berupa bilangan bulat positif.');
+    return null;
+  }
+
+  return CartItemInput(menuId: menuId, quantity: quantity);
 }

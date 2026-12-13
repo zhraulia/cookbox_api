@@ -3,11 +3,13 @@ import 'package:cookbox_api/fcm/fcm_service.dart';
 import 'package:cookbox_api/utils/notification_queries.dart';
 
 /// Membentuk map `data` untuk payload FCM v1 (semua nilai bertipe String).
-/// Jika [relatedId] bernilai null, key `relatedId` dihilangkan.
+/// Jika nilai opsional null/kosong, key tersebut dihilangkan.
 Map<String, String> buildFcmDataPayload({
   required String type,
   required String notificationId,
   String? relatedId,
+  String? title,
+  String? body,
 }) {
   final data = <String, String>{
     'type': type,
@@ -15,6 +17,12 @@ Map<String, String> buildFcmDataPayload({
   };
   if (relatedId != null) {
     data['relatedId'] = relatedId;
+  }
+  if (title != null && title.isNotEmpty) {
+    data['title'] = title;
+  }
+  if (body != null && body.isNotEmpty) {
+    data['body'] = body;
   }
   return data;
 }
@@ -37,6 +45,8 @@ Map<String, String> buildFcmDataPayload({
       type: type,
       notificationId: notificationId,
       relatedId: relatedId,
+      title: title,
+      body: body,
     ),
   );
 }

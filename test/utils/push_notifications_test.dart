@@ -54,6 +54,8 @@ void main() {
         'type': 'payment',
         'notificationId': '99',
         'relatedId': 'CKB-12345',
+        'title': 'Pembayaran berhasil',
+        'body': 'Pembayaran QRIS untuk pesanan CKB-12345 diterima.',
       });
     });
   });

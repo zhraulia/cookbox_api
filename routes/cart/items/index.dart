@@ -7,58 +7,62 @@ import 'package:cookbox_api/utils/api_response.dart';
 import 'package:cookbox_api/utils/cart_helpers.dart';
 import 'package:dart_frog/dart_frog.dart';
 
-/// Menambahkan item ke keranjang pengguna login.
+/// POST /cart/items.
 Future<Response> onRequest(RequestContext context) async {
   if (context.request.method != HttpMethod.post) {
     return methodNotAllowedResponse();
   }
 
   try {
-    final userId = _authenticatedUserId(context);
-    if (userId == null) {
+    final userId = _userId(context);
+    if (userId == null)
       return unauthorized('Token tidak valid atau kedaluwarsa.');
-    }
 
-    final dynamic decoded;
-    try {
-      decoded = jsonDecode(await context.request.body());
-    } on Object {
-      return badRequest('Body permintaan harus berupa JSON yang valid.');
-    }
-    if (decoded is! Map<String, dynamic>) {
+    final body = await _readJsonObject(context);
+    if (body == null)
       return badRequest('Body permintaan harus berupa objek JSON.');
-    }
 
-    final validation = validateAddCartItemBody(decoded);
-    if (!validation.isValid) {
-      return validationError(validation.errorMessage!);
-    }
-    final input = validation.data!;
+    String? validationMessage;
+    final input = parseCartItemInput(
+      body,
+      onError: (message) => validationMessage = message,
+    );
+    if (input == null) return validationError(validationMessage!);
 
-    final Map<String, dynamic>? menu;
-    try {
-      menu = await PlatformClient().getMenu(input.menuId);
-    } on PlatformUnavailableException {
-      return serviceUnavailableResponse();
-    }
-    if (menu == null) {
-      return notFound('Menu tidak ditemukan atau tidak aktif.');
-    }
-
-    final rawPrice = menu['price'];
-    if (rawPrice == null) {
-      return validationError('Menu yang dipilih belum memiliki harga.');
-    }
-    if (rawPrice is! num) {
-      return serverErrorResponse();
-    }
+    final menu = await PlatformClient().getMenu(input.menuId);
+    if (menu == null) return notFound('Menu tidak ditemukan.');
 
     final umkmId = int.tryParse(menu['umkmId']?.toString() ?? '');
-    if (umkmId == null || umkmId <= 0) {
+    final title = menu['title']?.toString().trim();
+    final merchantName = menu['merchantName']?.toString().trim();
+    final unitPrice = int.tryParse(menu['price']?.toString() ?? '');
+    final stock = int.tryParse(menu['stock']?.toString() ?? '');
+    if (umkmId == null ||
+        umkmId <= 0 ||
+        title == null ||
+        title.isEmpty ||
+        merchantName == null ||
+        merchantName.isEmpty ||
+        unitPrice == null ||
+        unitPrice < 0 ||
+        stock == null ||
+        stock < 0) {
       return serverErrorResponse();
     }
 
     final db = context.read<Database>();
+    final existing = await db.execute(
+      'SELECT quantity FROM cookbox_app.cart_items '
+      'WHERE user_id = :userId AND menu_id = :menuId LIMIT 1',
+      {'userId': userId, 'menuId': input.menuId},
+    );
+    final currentQuantity = existing.rows.isEmpty
+        ? 0
+        : int.tryParse(existing.rows.first.colByName('quantity') ?? '') ?? 0;
+    if (currentQuantity + input.quantity > stock) {
+      return conflict('Stok menu tidak mencukupi.');
+    }
+
     await db.execute(
       'INSERT INTO cookbox_app.cart_items '
       '(user_id, menu_id, umkm_id, menu_title, subtitle, merchant_name, '
@@ -66,50 +70,64 @@ Future<Response> onRequest(RequestContext context) async {
       'VALUES (:userId, :menuId, :umkmId, :menuTitle, :subtitle, '
       ':merchantName, :imageUrl, :unitPrice, :quantity) '
       'ON DUPLICATE KEY UPDATE '
+      'quantity = quantity + VALUES(quantity), '
       'umkm_id = VALUES(umkm_id), '
       'menu_title = VALUES(menu_title), '
       'subtitle = VALUES(subtitle), '
       'merchant_name = VALUES(merchant_name), '
       'image_url = VALUES(image_url), '
-      'unit_price = VALUES(unit_price), '
-      'quantity = quantity + VALUES(quantity), '
-      'updated_at = CURRENT_TIMESTAMP',
+      'unit_price = VALUES(unit_price)',
       {
         'userId': userId,
         'menuId': input.menuId,
         'umkmId': umkmId,
-        'menuTitle': menu['title']?.toString() ?? '',
+        'menuTitle': title,
         'subtitle': menu['subtitle']?.toString(),
-        'merchantName': menu['merchantName']?.toString() ?? '',
+        'merchantName': merchantName,
         'imageUrl': menu['imageUrl']?.toString(),
-        'unitPrice': rawPrice.toInt(),
+        'unitPrice': unitPrice,
         'quantity': input.quantity,
       },
     );
-
-    final result = await db.execute(
-      'SELECT menu_id, umkm_id, menu_title, subtitle, merchant_name, '
-      'image_url, unit_price, quantity '
-      'FROM cookbox_app.cart_items '
-      'WHERE user_id = :userId AND menu_id = :menuId '
-      'LIMIT 1',
-      {'userId': userId, 'menuId': input.menuId},
-    );
-    if (result.rows.isEmpty) {
-      return serverErrorResponse();
-    }
-
-    return Response.json(body: cartItemMapToJson(result.rows.first.assoc()));
-  } on Object catch (e, st) {
-    // ignore: avoid_print
+    return await _cartItemResponse(db, userId, input.menuId, menu);
+  } on PlatformUnavailableException {
+    return serviceUnavailableResponse();
+  } catch (e, st) {
     print('[POST /cart/items] Error: $e');
-    // ignore: avoid_print
     print(st);
     return serverErrorResponse();
   }
 }
 
-int? _authenticatedUserId(RequestContext context) {
+int? _userId(RequestContext context) {
   final authUser = context.read<AuthUser>();
   return int.tryParse(authUser.userId);
+}
+
+Future<Map<String, dynamic>?> _readJsonObject(RequestContext context) async {
+  try {
+    final decoded = jsonDecode(await context.request.body());
+    return decoded is Map<String, dynamic> ? decoded : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<Response> _cartItemResponse(
+  Database db,
+  int userId,
+  int menuId,
+  Map<String, dynamic> menu,
+) async {
+  final result = await db.execute(
+    'SELECT quantity FROM cookbox_app.cart_items '
+    'WHERE user_id = :userId AND menu_id = :menuId',
+    {'userId': userId, 'menuId': menuId},
+  );
+  if (result.rows.isEmpty) return notFound('Item keranjang tidak ditemukan.');
+  final quantity = int.tryParse(result.rows.first.colByName('quantity') ?? '');
+  if (quantity == null) return serverErrorResponse();
+  return Response.json(
+    body: {...menu, 'menuId': menuId.toString(), 'quantity': quantity},
+  );
 }
