@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS cookbox_app.cart_items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  menu_id BIGINT UNSIGNED NOT NULL,
+  umkm_id BIGINT UNSIGNED NOT NULL,
+  menu_title VARCHAR(255) NOT NULL,
+  subtitle VARCHAR(255) NULL,
+  merchant_name VARCHAR(255) NOT NULL,
+  image_url TEXT NULL,
+  unit_price INT UNSIGNED NOT NULL,
+  quantity INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_cart_items_user_menu (user_id, menu_id),
+  CONSTRAINT fk_cart_items_user
+    FOREIGN KEY (user_id)
+    REFERENCES cookbox_app.users (id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB
+  DEFAULT CHARACTER SET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;

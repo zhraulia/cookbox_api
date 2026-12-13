@@ -120,6 +120,7 @@ String formatReportTimestamp(String? rawTimestamp) {
 Map<String, dynamic> reportMapToJson(Map<String, String?> row) {
   final rawAdminReply = row['admin_reply'];
   final rawRepliedAt = row['replied_at'];
+  final rawPhotoUrl = row['photo_url']?.trim();
   return {
     'id': row['report_code'] ?? '',
     'category': row['category'] ?? '',
@@ -132,5 +133,7 @@ Map<String, dynamic> reportMapToJson(Map<String, String?> row) {
         ? null
         : formatReportTimestamp(rawRepliedAt),
     'createdAt': formatReportTimestamp(row['created_at']),
+    'photoUrl':
+        rawPhotoUrl == null || rawPhotoUrl.isEmpty ? null : rawPhotoUrl,
   };
 }
