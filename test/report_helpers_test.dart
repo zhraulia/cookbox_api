@@ -90,6 +90,7 @@ void main() {
         'admin_reply': null,
         'replied_at': null,
         'created_at': '2026-12-12 10:20:30',
+        'photo_url': null,
       });
 
       expect(report, {
@@ -101,6 +102,7 @@ void main() {
         'adminReply': null,
         'repliedAt': null,
         'createdAt': '2026-12-12T10:20:30+07:00',
+        'photoUrl': null,
       });
     });
 
@@ -114,10 +116,12 @@ void main() {
         'admin_reply': 'Silakan coba masuk kembali.',
         'replied_at': '2026-12-12 03:20:30',
         'created_at': '2026-12-12 02:20:30',
+        'photo_url': '/uploads/reviews/report_2042_example.jpg',
       });
 
       expect(report['adminReply'], 'Silakan coba masuk kembali.');
       expect(report['repliedAt'], '2026-12-12T03:20:30+07:00');
+      expect(report['photoUrl'], '/uploads/reviews/report_2042_example.jpg');
     });
   });
 }
