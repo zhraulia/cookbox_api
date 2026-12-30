@@ -1,0 +1,16 @@
+# File environment dan rahasia lokal
+.env
+.env.*
+!.env.example
+
+# Kontrol versi dan editor
+.git
+.gitignore
+.vscode
+
+# Artefak pengembangan, pengujian, dokumentasi, dan hasil build
+.dart_tool
+test
+docs
+build
+coverage
