@@ -23,6 +23,11 @@ enum FcmSendResult {
 /// Signature fungsi pembuat client HTTP terautentikasi (untuk injeksi di test).
 typedef FcmAuthClientFactory = Future<http.Client> Function();
 
+/// Signature fungsi parser kredensial service account (untuk injeksi di test).
+typedef FcmCredentialsParser = ServiceAccountCredentials Function(
+  Map<String, dynamic> json,
+);
+
 /// Layanan pengirim push notification menggunakan Firebase Cloud Messaging v1.
 class FcmService {
   /// Membuat instance [FcmService].
@@ -30,13 +35,17 @@ class FcmService {
   /// Untuk pemakaian produksi, gunakan [FcmService.instance] agar client OAuth
   /// dibuat sekali dan dipakai ulang. Parameter opsional disediakan untuk test.
   FcmService({
+    String? serviceAccountJson,
     String? serviceAccountPath,
     http.Client? httpClient,
     FcmAuthClientFactory? authClientFactory,
+    FcmCredentialsParser? credentialsParser,
     String? projectId,
-  })  : _explicitPath = serviceAccountPath,
+  })  : _explicitJson = serviceAccountJson,
+        _explicitPath = serviceAccountPath,
         _baseHttpClient = httpClient,
         _customAuthClientFactory = authClientFactory,
+        _credentialsParser = credentialsParser,
         _customProjectId = projectId;
 
   static const String _fcmScope =
@@ -48,9 +57,11 @@ class FcmService {
   /// Satu instance bersama untuk seluruh aplikasi (client OAuth dipakai ulang).
   static FcmService get instance => _instance ??= FcmService();
 
+  final String? _explicitJson;
   final String? _explicitPath;
   final http.Client? _baseHttpClient;
   final FcmAuthClientFactory? _customAuthClientFactory;
+  final FcmCredentialsParser? _credentialsParser;
   final String? _customProjectId;
 
   bool _initialized = false;
@@ -138,10 +149,30 @@ class FcmService {
       return;
     }
 
-    final path = (_explicitPath ?? _readServiceAccountPath()).trim();
+    // Prioritas 1: isi JSON atau base64 dari variabel lingkungan FCM_SERVICE_ACCOUNT_JSON.
+    final rawJsonConfig =
+        (_explicitJson ?? _readConfigValue('FCM_SERVICE_ACCOUNT_JSON')).trim();
+    if (rawJsonConfig.isNotEmpty) {
+      try {
+        final rawJson = _decodeJsonOrBase64(rawJsonConfig);
+        _applyServiceAccountJson(rawJson);
+      } catch (_) {
+        // Jangan cetak isi kunci atau pesan exception karena dapat mengandung bagian kunci.
+        _disableWithWarning(
+          'Gagal membaca konfigurasi FCM_SERVICE_ACCOUNT_JSON. '
+          'Push notification dinonaktifkan.',
+        );
+      }
+      return;
+    }
+
+    // Prioritas 2: jalur file dari FCM_SERVICE_ACCOUNT_PATH.
+    final path =
+        (_explicitPath ?? _readConfigValue('FCM_SERVICE_ACCOUNT_PATH')).trim();
     if (path.isEmpty) {
       _disableWithWarning(
-        'FCM_SERVICE_ACCOUNT_PATH kosong. Push notification dinonaktifkan.',
+        'FCM_SERVICE_ACCOUNT_JSON dan FCM_SERVICE_ACCOUNT_PATH kosong. '
+        'Push notification dinonaktifkan.',
       );
       return;
     }
@@ -157,32 +188,51 @@ class FcmService {
 
     try {
       final rawJson = file.readAsStringSync();
-      final decoded = jsonDecode(rawJson);
-      if (decoded is! Map<String, dynamic>) {
-        _disableWithWarning(
-          'Format JSON service account FCM tidak valid. '
-          'Push notification dinonaktifkan.',
-        );
-        return;
-      }
-
-      final projectId = decoded['project_id'];
-      if (projectId is! String || projectId.trim().isEmpty) {
-        _disableWithWarning(
-          'Field project_id pada service account FCM tidak ditemukan. '
-          'Push notification dinonaktifkan.',
-        );
-        return;
-      }
-
-      _credentials = ServiceAccountCredentials.fromJson(decoded);
-      _projectId = projectId.trim();
+      _applyServiceAccountJson(rawJson);
     } catch (_) {
       _disableWithWarning(
         'Gagal membaca konfigurasi service account FCM. '
         'Push notification dinonaktifkan.',
       );
     }
+  }
+
+  /// Mendeteksi otomatis apakah [rawInput] berupa JSON langsung atau base64,
+  /// lalu mengembalikan string JSON hasil dekode.
+  static String _decodeJsonOrBase64(String rawInput) {
+    final trimmed = rawInput.trim();
+    if (trimmed.startsWith('{')) {
+      return trimmed;
+    }
+
+    final compact = trimmed.replaceAll(RegExp(r'\s+'), '');
+    final bytes = base64Decode(base64.normalize(compact));
+    return utf8.decode(bytes);
+  }
+
+  void _applyServiceAccountJson(String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic>) {
+      _disableWithWarning(
+        'Format JSON service account FCM tidak valid. '
+        'Push notification dinonaktifkan.',
+      );
+      return;
+    }
+
+    final projectId = decoded['project_id'];
+    if (projectId is! String || projectId.trim().isEmpty) {
+      _disableWithWarning(
+        'Field project_id pada service account FCM tidak ditemukan. '
+        'Push notification dinonaktifkan.',
+      );
+      return;
+    }
+
+    _credentials = _credentialsParser != null
+        ? _credentialsParser(decoded)
+        : ServiceAccountCredentials.fromJson(decoded);
+    _projectId = projectId.trim();
   }
 
   Future<http.Client> _getOrCreateAuthClient() {
@@ -238,16 +288,16 @@ class FcmService {
     }
   }
 
-  /// Membaca `FCM_SERVICE_ACCOUNT_PATH` dari `.env` di folder kerja,
+  /// Membaca nilai konfigurasi [key] dari `.env` di folder kerja,
   /// lalu `Platform.environment`.
-  static String _readServiceAccountPath() {
+  static String _readConfigValue(String key) {
     final env = _loadEnv();
-    final fromEnvFile = env['FCM_SERVICE_ACCOUNT_PATH']?.trim();
+    final fromEnvFile = env[key]?.trim();
     if (fromEnvFile != null && fromEnvFile.isNotEmpty) {
       return fromEnvFile;
     }
 
-    final fromOsEnv = Platform.environment['FCM_SERVICE_ACCOUNT_PATH']?.trim();
+    final fromOsEnv = Platform.environment[key]?.trim();
     if (fromOsEnv != null && fromOsEnv.isNotEmpty) {
       return fromOsEnv;
     }

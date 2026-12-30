@@ -2,9 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cookbox_api/fcm/fcm_service.dart';
+import 'package:googleapis_auth/auth_io.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+class _FakeServiceAccountCredentials extends Fake
+    implements ServiceAccountCredentials {}
 
 void main() {
   group('FcmService', () {
@@ -176,6 +181,128 @@ void main() {
       );
 
       expect(result, FcmSendResult.disabled);
+    });
+
+    test('FCM_SERVICE_ACCOUNT_JSON berisi JSON langsung -> sent', () async {
+      late Uri capturedUrl;
+      final fakeJson = jsonEncode({
+        'type': 'service_account',
+        'project_id': 'demo-json-project',
+        'private_key_id': 'fake-key-id',
+        'private_key': 'fake-private-key',
+        'client_email': 'fake@demo-json-project.iam.gserviceaccount.com',
+        'client_id': '1234567890',
+      });
+
+      final mockClient = MockClient((request) async {
+        capturedUrl = request.url;
+        return http.Response('{"name":"projects/demo-json-project/messages/1"}', 200);
+      });
+
+      final fcm = FcmService(
+        serviceAccountJson: fakeJson,
+        serviceAccountPath: '',
+        authClientFactory: () async => mockClient,
+        credentialsParser: (_) => _FakeServiceAccountCredentials(),
+      );
+
+      final result = await fcm.send(
+        fid: 'fid-json',
+        title: 'Tes JSON',
+        body: 'Pesan dari JSON langsung',
+        data: const {'type': 'promo', 'notificationId': '7'},
+      );
+
+      expect(result, FcmSendResult.sent);
+      expect(
+        capturedUrl.toString(),
+        'https://fcm.googleapis.com/v1/projects/demo-json-project/messages:send',
+      );
+    });
+
+    test('FCM_SERVICE_ACCOUNT_JSON berisi base64 dari JSON -> sent', () async {
+      late Uri capturedUrl;
+      final fakeJson = jsonEncode({
+        'type': 'service_account',
+        'project_id': 'demo-b64-project',
+        'private_key_id': 'fake-key-id',
+        'private_key': 'fake-private-key',
+        'client_email': 'fake@demo-b64-project.iam.gserviceaccount.com',
+        'client_id': '1234567890',
+      });
+      final base64Json = base64Encode(utf8.encode(fakeJson));
+
+      final mockClient = MockClient((request) async {
+        capturedUrl = request.url;
+        return http.Response('{"name":"projects/demo-b64-project/messages/1"}', 200);
+      });
+
+      final fcm = FcmService(
+        serviceAccountJson: base64Json,
+        serviceAccountPath: '',
+        authClientFactory: () async => mockClient,
+        credentialsParser: (_) => _FakeServiceAccountCredentials(),
+      );
+
+      final result = await fcm.send(
+        fid: 'fid-b64',
+        title: 'Tes Base64',
+        body: 'Pesan dari base64',
+        data: const {'type': 'promo', 'notificationId': '8'},
+      );
+
+      expect(result, FcmSendResult.sent);
+      expect(
+        capturedUrl.toString(),
+        'https://fcm.googleapis.com/v1/projects/demo-b64-project/messages:send',
+      );
+    });
+
+    test('JSON dan path keduanya kosong -> disabled', () async {
+      final fcm = FcmService(
+        serviceAccountJson: '',
+        serviceAccountPath: '',
+      );
+
+      final result = await fcm.send(
+        fid: 'fid-kosong',
+        title: 'Tes',
+        body: 'Tes',
+        data: const {'type': 'promo', 'notificationId': '9'},
+      );
+
+      expect(result, FcmSendResult.disabled);
+    });
+
+    test('FCM_SERVICE_ACCOUNT_JSON rusak -> disabled tanpa melempar exception',
+        () async {
+      final fcmRusak = FcmService(
+        serviceAccountJson: '{"project_id": "demo", "rusak": ',
+        serviceAccountPath: '',
+      );
+
+      final resultRusak = await fcmRusak.send(
+        fid: 'fid-rusak',
+        title: 'Tes',
+        body: 'Tes',
+        data: const {'type': 'promo', 'notificationId': '10'},
+      );
+
+      expect(resultRusak, FcmSendResult.disabled);
+
+      final fcmBukanBase64 = FcmService(
+        serviceAccountJson: 'bukan-json-dan-bukan-base64!!!',
+        serviceAccountPath: '',
+      );
+
+      final resultBukanBase64 = await fcmBukanBase64.send(
+        fid: 'fid-rusak-2',
+        title: 'Tes',
+        body: 'Tes',
+        data: const {'type': 'promo', 'notificationId': '11'},
+      );
+
+      expect(resultBukanBase64, FcmSendResult.disabled);
     });
   });
 }
